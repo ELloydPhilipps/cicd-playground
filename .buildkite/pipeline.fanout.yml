@@ -1,0 +1,65 @@
+# Demo 1: fan-out / fan-in
+# Parallel shards, a matrix, a cross-platform job, automatic retries,
+# soft failures, artifacts, a key-based cache and a summary annotation.
+agents:
+  queue: linux-small
+
+env:
+  NODE_IMAGE: "node:22-slim"
+
+steps:
+  - group: ":mag: Static checks"
+    key: checks
+    steps:
+      - label: ":html: Validate HTML (cached npm)"
+        key: html
+        command:
+          - buildkite-agent cache restore --name npm
+          - >-
+            docker run --rm --user "$$(id -u):$$(id -g)"
+            -e HOME=/tmp -e npm_config_cache=/w/.npm-cache
+            -v "$$PWD:/w" -w /w "$$NODE_IMAGE"
+            npx --yes html-validate index.html
+          - buildkite-agent cache save --name npm
+
+      - label: ":bash: Shellcheck"
+        key: shellcheck
+        command: >-
+          docker run --rm -v "$$PWD:/mnt" -w /mnt koalaman/shellcheck:stable
+          .buildkite/generate-pipeline.sh .buildkite/scripts/*.sh
+
+  - label: ":test_tube: Unit tests (shard %n of %t)"
+    key: unit
+    depends_on: checks
+    parallelism: 4
+    command: bash .buildkite/scripts/work.sh unit
+    artifact_paths: "reports/*.txt"
+    retry:
+      automatic:
+        - exit_status: 75 # the script's "flaky test" exit code
+          limit: 2
+
+  - label: ":globe_with_meridians: E2E {{matrix.browser}} / {{matrix.viewport}}"
+    key: e2e
+    depends_on: checks
+    command: bash .buildkite/scripts/work.sh e2e "{{matrix.browser}}" "{{matrix.viewport}}"
+    matrix:
+      setup:
+        browser: ["chromium", "firefox", "webkit"]
+        viewport: ["desktop", "mobile"]
+      adjustments:
+        - with:
+            browser: "webkit"
+            viewport: "mobile"
+          soft_fail: true
+
+  - label: ":mac: macOS smoke test"
+    key: macos
+    depends_on: checks
+    agents:
+      queue: macos-medium
+    command: bash .buildkite/scripts/work.sh macos
+
+  - label: ":clipboard: Summary"
+    depends_on: [unit, e2e, macos]
+    command: bash .buildkite/scripts/work.sh summary
