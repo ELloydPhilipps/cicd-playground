@@ -1,0 +1,33 @@
+# Demo 4: monorepo, build only what changed
+# Upload with: buildkite-agent pipeline upload --git-diff-base HEAD~1 .buildkite/pipeline.monorepo.yml
+# Each group runs only when its files (or the shared scripts) changed.
+agents:
+  queue: linux-small
+
+steps:
+  - label: ":git: What changed"
+    command: bash .buildkite/scripts/work.sh changed
+
+  - group: ":electric_plug: api"
+    if_changed: ["services/api/**", ".buildkite/scripts/**"]
+    steps:
+      - label: "api: test"
+        command: bash .buildkite/scripts/work.sh service-test api
+      - label: "api: build"
+        command: bash .buildkite/scripts/work.sh service-build api
+
+  - group: ":globe_with_meridians: web"
+    if_changed: ["services/web/**", ".buildkite/scripts/**"]
+    steps:
+      - label: "web: test"
+        command: bash .buildkite/scripts/work.sh service-test web
+      - label: "web: build"
+        command: bash .buildkite/scripts/work.sh service-build web
+
+  - group: ":gear: worker"
+    if_changed: ["services/worker/**", ".buildkite/scripts/**"]
+    steps:
+      - label: "worker: test"
+        command: bash .buildkite/scripts/work.sh service-test worker
+      - label: "worker: build"
+        command: bash .buildkite/scripts/work.sh service-build worker
