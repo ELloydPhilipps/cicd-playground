@@ -1,0 +1,51 @@
+# Demo 2: gated deploys
+# Build once, promote the same artifact through staging and production,
+# with a manual approval form, deploy locks and branch filtering.
+agents:
+  queue: linux-small
+
+steps:
+  - label: ":hammer: Build site"
+    key: build
+    command: bash .buildkite/scripts/work.sh build-site
+    artifact_paths: "site.tgz"
+
+  - label: ":mag: Validate HTML"
+    key: validate
+    command: >-
+      docker run --rm -v "$$PWD:/w" -w /w node:22-slim
+      npx --yes html-validate index.html
+
+  - label: ":rocket: Deploy to staging"
+    key: staging
+    depends_on: [build, validate]
+    concurrency: 1
+    concurrency_group: "cicd-playground/staging"
+    command: bash .buildkite/scripts/work.sh deploy staging
+
+  - block: ":shipit: Release to production?"
+    key: approve
+    depends_on: staging
+    branches: "main buildkite-demo"
+    prompt: "Staging is live. How should this release roll out?"
+    fields:
+      - select: "Rollout strategy"
+        key: "rollout"
+        default: "canary"
+        options:
+          - label: "Canary (10% first)"
+            value: "canary"
+          - label: "Full rollout"
+            value: "full"
+      - text: "Change ticket"
+        key: "ticket"
+        required: false
+        hint: "For example CHG-1234"
+
+  - label: ":rocket: Deploy to production"
+    key: production
+    depends_on: approve
+    branches: "main buildkite-demo"
+    concurrency: 1
+    concurrency_group: "cicd-playground/production"
+    command: bash .buildkite/scripts/work.sh deploy production
