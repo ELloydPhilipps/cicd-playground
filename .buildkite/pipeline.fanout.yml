@@ -53,11 +53,12 @@ steps:
             viewport: "mobile"
           soft_fail: true
 
-  - label: ":mac: macOS smoke test"
+  # On the Pro plan, change the queue to macos-medium for a real macOS job.
+  - label: ":linux: Platform smoke test"
     key: macos
     depends_on: checks
     agents:
-      queue: macos-medium
+      queue: linux-small
     command: bash .buildkite/scripts/work.sh macos
 
   - label: ":clipboard: Summary"
