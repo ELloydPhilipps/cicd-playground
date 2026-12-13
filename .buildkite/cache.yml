@@ -1,0 +1,8 @@
+caches:
+  - name: "npm"
+    cache_key:
+      - "npm"
+      - agent: "os"
+      - checksum: ".htmlvalidate.json"
+    target_paths:
+      - ".npm-cache"
