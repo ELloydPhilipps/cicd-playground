@@ -1,0 +1,95 @@
+name: Demo fan-out and matrix
+
+on:
+  push:
+    branches: [buildkite-demo]
+    paths: [".github/workflows/demo-fanout.yml"]
+  workflow_dispatch:
+
+jobs:
+  validate-html:
+    name: Validate HTML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore npm cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.npm
+          key: npm-${{ runner.os }}-${{ hashFiles('.htmlvalidate.json') }}
+      - run: npx --yes html-validate index.html
+
+  shellcheck:
+    name: Shellcheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: shellcheck .buildkite/scripts/work.sh .buildkite/generate-pipeline.sh
+
+  unit:
+    name: Unit tests shard ${{ matrix.shard }} of 4
+    needs: [validate-html, shellcheck]
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run shard, retrying on exit code 75
+        uses: nick-fields/retry@v3
+        with:
+          max_attempts: 3
+          timeout_minutes: 5
+          retry_on_exit_code: 75
+          command: |
+            attempt=0; [ -f .attempted ] && attempt=1; touch .attempted
+            BUILDKITE_PARALLEL_JOB=$(( ${{ matrix.shard }} - 1 )) BUILDKITE_PARALLEL_JOB_COUNT=4 BUILDKITE_RETRY_COUNT=$attempt bash .buildkite/scripts/work.sh unit
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unit-${{ matrix.shard }}
+          path: reports/
+
+  e2e:
+    name: E2E ${{ matrix.browser }} ${{ matrix.viewport }}
+    needs: [validate-html]
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.browser == 'webkit' && matrix.viewport == 'mobile' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
+        viewport: [desktop, mobile]
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh e2e ${{ matrix.browser }} ${{ matrix.viewport }}
+
+  smoke:
+    name: Platform smoke test (macOS)
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh macos
+
+  summary:
+    name: Summary
+    needs: [unit, e2e, smoke]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unit-*
+          path: reports
+          merge-multiple: true
+      - name: Write summary to the run page
+        run: |
+          total=0; lines=""
+          for f in reports/*.txt; do
+            n=$(awk '{print $3}' "$f"); total=$((total + n))
+            lines+="- $(cat "$f")"$'\n'
+          done
+          {
+            echo "### :white_check_mark: ${total} unit tests passed across all shards"
+            echo "$lines"
+            echo "Shard 3 failed once on purpose and passed on retry. WebKit mobile is allowed to fail."
+          } >> "$GITHUB_STEP_SUMMARY"
