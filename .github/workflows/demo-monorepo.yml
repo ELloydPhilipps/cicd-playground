@@ -19,6 +19,8 @@ jobs:
       - uses: dorny/paths-filter@v3
         id: filter
         with:
+          # Compare with the previous commit on this branch, not with main
+          base: buildkite-demo
           filters: |
             api: ["services/api/**", ".buildkite/scripts/**"]
             web: ["services/web/**", ".buildkite/scripts/**"]
