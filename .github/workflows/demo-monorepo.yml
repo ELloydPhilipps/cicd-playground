@@ -1,0 +1,55 @@
+name: Demo monorepo
+
+on:
+  push:
+    branches: [buildkite-demo]
+    paths: [".github/workflows/demo-monorepo.yml", "services/**", ".buildkite/scripts/**"]
+  workflow_dispatch:
+
+jobs:
+  changes:
+    name: What changed
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      web: ${{ steps.filter.outputs.web }}
+      worker: ${{ steps.filter.outputs.worker }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          filters: |
+            api: ["services/api/**", ".buildkite/scripts/**"]
+            web: ["services/web/**", ".buildkite/scripts/**"]
+            worker: ["services/worker/**", ".buildkite/scripts/**"]
+
+  api:
+    name: api
+    needs: changes
+    if: needs.changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh service-test api
+      - run: bash .buildkite/scripts/work.sh service-build api
+
+  web:
+    name: web
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh service-test web
+      - run: bash .buildkite/scripts/work.sh service-build web
+
+  worker:
+    name: worker
+    needs: changes
+    if: needs.changes.outputs.worker == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh service-test worker
+      - run: bash .buildkite/scripts/work.sh service-build worker
