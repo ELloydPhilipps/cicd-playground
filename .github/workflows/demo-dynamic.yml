@@ -1,0 +1,61 @@
+name: Demo dynamic pipeline
+
+on:
+  push:
+    branches: [buildkite-demo]
+    paths: [".github/workflows/demo-dynamic.yml", "services/**"]
+  workflow_dispatch:
+
+jobs:
+  discover:
+    name: Discover services
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.list.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: list
+        run: |
+          services=$(ls services | jq -R . | jq -sc .)
+          echo "Found services: $services"
+          echo "services=$services" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Test and build ${{ matrix.service }}
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: ${{ fromJSON(needs.discover.outputs.services) }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          source "services/${{ matrix.service }}/service.conf"
+          for i in $(seq 1 "$SHARDS"); do echo "Testing ${{ matrix.service }}, shard $i of $SHARDS"; sleep 1; done
+          echo "${{ matrix.service }} built"
+
+  decide:
+    name: Decide what to deploy
+    needs: build
+    runs-on: ubuntu-latest
+    outputs:
+      deploy: ${{ steps.decide.outputs.deploy }}
+    steps:
+      - id: decide
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          if [[ "$MSG" == *"[skip deploy]"* ]]; then echo "deploy=false" >> "$GITHUB_OUTPUT"; else echo "deploy=true" >> "$GITHUB_OUTPUT"; fi
+
+  deploy:
+    name: Deploy ${{ matrix.service }}
+    needs: [discover, decide]
+    if: needs.decide.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: ${{ fromJSON(needs.discover.outputs.services) }}
+    concurrency:
+      group: cicd-playground-deploy-${{ matrix.service }}
+    steps:
+      - run: echo "Deploying ${{ matrix.service }}" && sleep 2
