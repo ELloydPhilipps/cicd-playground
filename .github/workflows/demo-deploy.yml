@@ -1,0 +1,63 @@
+name: Demo gated deploy
+
+on:
+  push:
+    branches: [buildkite-demo]
+    paths: [".github/workflows/demo-deploy.yml"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build site
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .buildkite/scripts/work.sh build-site
+        env:
+          BUILDKITE_BUILD_NUMBER: ${{ github.run_number }}
+          BUILDKITE_COMMIT: ${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: site.tgz
+
+  validate:
+    name: Validate HTML
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: npx --yes html-validate index.html
+
+  staging:
+    name: Deploy to staging
+    needs: [build, validate]
+    runs-on: ubuntu-latest
+    environment: staging
+    concurrency:
+      group: cicd-playground-staging
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - run: |
+          tar xzf site.tgz && cat dist/version.txt
+          echo "Deploying to staging"; sleep 3
+          echo ":rocket: Deployed $(cat dist/version.txt) to **staging**" >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    name: Deploy to production
+    needs: [staging]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: cicd-playground-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site
+      - run: |
+          tar xzf site.tgz && cat dist/version.txt
+          echo "Deploying to production"; sleep 3
+          echo ":rocket: Deployed $(cat dist/version.txt) to **production**" >> "$GITHUB_STEP_SUMMARY"
